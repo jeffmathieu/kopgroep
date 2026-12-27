@@ -1,8 +1,8 @@
 'use strict';
 const $app = document.getElementById('app');
 const store = {
-  get(k, d) { try { const v = localStorage.getItem('fr.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('fr.' + k, JSON.stringify(v)); } catch {} },
+  get(k, d) { try { const v = localStorage.getItem('kopgroep.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('kopgroep.' + k, JSON.stringify(v)); } catch {} },
 };
 const S = { tab: 'up', group: store.get('group', 'all'), big: store.get('big', true), hide: store.get('hide', false), q: '', index: null, race: null, part: null, shown: 60, open: null, all: false, reveal: false, scroll: 0,
   races: new Set(store.get('races', [])), riders: new Set(store.get('riders', [])), people: null, with: new Map(), find: '' };

@@ -1,0 +1,14 @@
+{
+ "_note": "Announced race programmes, used only while a race has no official start list. 'only': the rider does no other races of this kind in the period. 'maybe' races are left to the normal estimate.",
+ "riders": [
+  {"name": "Mathieu van der Poel", "disc": "cx", "from": "2026-12-13", "to": "2027-02-28", "only": true,
+   "yes": ["2026-12-19", "2026-12-20", "2026-12-26", "2027-01-03", "2027-01-24", "2027-01-31"], "maybe": ["2027-01-23"],
+   "source": "https://www.veldritkrant.be/nieuws/2026-12-12/mathieu-van-der-poel-gaat-crossen-dit-veldritseizoen"},
+  {"name": "Wout van Aert", "disc": "cx", "from": "2026-12-13", "to": "2027-02-28", "only": false,
+   "yes": ["2026-12-30", "2027-01-01", "2027-01-31"], "maybe": [],
+   "source": "https://www.bicycling.nl/nieuws/wout-van-aert-crossprogramma-9-crossen-richting-wk"},
+  {"name": "Thibau Nys", "disc": "cx", "from": "2026-10-20", "to": "2027-02-28", "only": false,
+   "yes": ["2027-01-01", "2027-01-03"], "maybe": ["2026-12-30", "2027-01-23"],
+   "source": "https://sporza.be/nl/2026/10/09/thibau-nys-begint-er-op-1-november-aan-met-de-koppenbergcross-met-dit-programma-draai-ik-een-volwaardige-winter~1791545221911/"}
+ ]
+}

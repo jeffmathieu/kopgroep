@@ -5,6 +5,7 @@ on:
     branches: [main]
   schedule:
     - cron: "23 5 * * *"     # every morning
+    - cron: "23 10 * * *"    # before the start, for late changes to start lists
     - cron: "23 17 * * *"    # and after the day's races
   workflow_dispatch:
 

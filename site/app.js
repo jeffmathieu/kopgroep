@@ -104,7 +104,7 @@ function list() {
     const d = up ? (r.start < t ? t : r.start) : r.end;
     if (d !== last) { html += `${last ? '</div>' : ''}<h2 class="day">${dayName(d)}</h2><div class="list">`; last = d; }
     const right = up && r.fav ? `<span class="pct num">${pct(r.fav[1])}</span>` : '';
-    const sub = up ? [label(r), r.start < t ? 'under way' : r.kind === 'stage' ? `until ${short(r.end)}` : null, r.fav ? `Favourite: ${r.fav[0]}` : null, mine(r, true)]
+    const sub = up ? [label(r), r.start < t ? 'under way' : r.kind === 'stage' ? `until ${short(r.end)}` : null, r.fav ? `${r.list ? 'Favourite' : 'Expected favourite'}: ${r.fav[0]}` : null, mine(r, true)]
       : [label(r), r.win ? (S.hide ? 'Winner hidden' : `Won by ${r.win}`) : null, mine(r, false)];
     html += `<div class="line race-line"><button class="race" data-race="${esc(r.id)}"><span class="flag" aria-label="${esc(r.country)}">${flag(r.country)}</span><span class="main"><span class="name">${esc(r.name)}</span><span class="sub" style="display:block">${sub.filter(Boolean).map(esc).join('<br>')}</span></span>${right}</button>${star('races', r.key, r.name)}</div>`;
   }
@@ -162,7 +162,7 @@ function sheet() {
   if (parts.length > 1) h += `<div class="seg">${parts.map(([k, n]) => `<button data-part="${k}" aria-pressed="${k === p}">${n}</button>`).join('')}</div>`;
   if (p === 'fav') {
     const max = r.favs[0].pct, rest = 100 - r.favs.reduce((a, f) => a + f.pct, 0);
-    h += `<p class="note">${r.basis === 'startlist' ? 'Based on the official start list.' : r.early ? 'Early estimate. The start list is not out, so these are the riders we expect.' : 'The start list is not in yet, so these are the riders we expect.'}</p>`;
+    h += `<p class="note">${r.basis === 'startlist' ? `Based on the <a href="${web(r.listUrl)}" target="_blank" rel="noopener">official start list</a>.` : r.early ? 'Early estimate. There is no start list yet, so these are the riders we expect. Some may not start.' : 'We have no official start list yet, so these are the riders we expect. Some may not start.'}</p>`;
     h += `<div class="list">${r.favs.map((f, i) => rider(f, 'f' + i, max)).join('')}</div><p class="soft small" style="margin-top:10px">Everyone else together: ${pct(Math.max(rest, 0))}. Chances are calculated from results, they are not betting odds.</p>`;
   } else if (p === 'watch') {
     h += r.watch.length ? `<p class="soft">Riders outside the top five favourites who could surprise.</p><div class="list">${r.watch.map((f, i) => rider(f, 'w' + i, 0)).join('')}</div>` : '<div class="empty">Nobody stands out yet.</div>';

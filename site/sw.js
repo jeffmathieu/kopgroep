@@ -1,5 +1,5 @@
 // Bump the number when a file of the app itself changes.
-const SHELL = 'kopgroep-shell-1', DATA = 'kopgroep-data';
+const SHELL = 'kopgroep-shell-2', DATA = 'kopgroep-data';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(n => n.startsWith('kopgroep-') && n !== SHELL && n !== DATA).map(n => caches.delete(n)))).then(() => self.clients.claim())));

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stops a bad update from going online:  python3 check.py ../site/data"""
-import json, os, re, sys
+import datetime as dt, json, os, re, sys
 
 d = sys.argv[1]
 read = lambda *p: json.load(open(os.path.join(d, *p), encoding="utf-8"))
@@ -24,6 +24,11 @@ for r in races:
     names = [r["name"], x["series"], x.get("last", {}).get("name", "")]
     if r["cat"] == "U17" or any(young.search(n) for n in names):
         bad.append("U17 race: %s (%s)" % (r["name"], r["id"]))
+# A World Cup this close without a list means the organiser's page probably changed.
+limit = (dt.date.today() + dt.timedelta(days=1)).isoformat()
+for r in up:
+    if r["cls"] == "CDM" and r["cat"] == "ME" and r["start"] <= limit and not r.get("list"):
+        print("::warning::No official start list read for %s on %s" % (r["name"], r["start"]))
 print("%d finished, %d coming, %d riders" % (len(done), len(up), len(people)))
 if bad:
     sys.exit("Not publishing:\n" + "\n".join(bad[:20]))

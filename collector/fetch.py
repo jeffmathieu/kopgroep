@@ -317,9 +317,11 @@ def belgian(cache, today, log, u17=True):
             continue
         combined = re.search(r"Elite/U23/U17", text)
         cat = "U17" if re.search(r"U17|ieuweling|1\.17", text) else "MJ" if re.search(r"junior", text, re.I) else None
-        if re.search(r"U15", text) or (cat == "U17" and not u17):
+        if re.search(r"U15", text) or (cat == "U17" and not combined and not u17):
             continue
-        if cat and not combined:
+        if combined and re.search("veldrijden", text, re.I):
+            pro.append(e)          # its list also holds the elite and U23 championship
+        elif cat and not combined:
             youth.append((cat, e))
         elif not cat:
             pro.append(e)
@@ -353,6 +355,6 @@ def belgian(cache, today, log, u17=True):
              "kind": "day", "sheet": e["uitslag"] if done else e["deelnemers"], "rows": [] if both else sheets.get(e["ID"] + "U") or []}
         r["name"] = re.sub(r"\bU(\d\d)\b", r"U\1", r["name"].replace("Bk ", "BK "))
         out.append(r)
-    lists = [{"date": e["start"], "name": e["title"], "text": sheets.get(e["ID"] + "D", "")} for e in pro if sheets.get(e["ID"] + "D")]
+    lists = [{"date": e["start"], "name": e["title"], "text": sheets.get(e["ID"] + "D", ""), "url": e["deelnemers"]} for e in pro if sheets.get(e["ID"] + "D")]
     log("Belgian youth: %d races, %d with results" % (len(out), sum(1 for r in out if r["rows"])))
     return out, lists

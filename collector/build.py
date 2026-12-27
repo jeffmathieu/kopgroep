@@ -5,11 +5,13 @@
 """
 import argparse, datetime as dt, glob, gzip, json, os, re, shutil, sys, unicodedata
 from collections import defaultdict
-import fetch, model
+import fetch, model, startlists
 from model import key, ordinal, v
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = 2          # raise this when the model changes, so it learns afresh
+with open(os.path.join(HERE, "programmes.json")) as f_:
+    PROGRAMMES = json.load(f_)["riders"]
 STOP = set("the of de du des la le les van von der den and in men elite race classic tour gp grand prix cycliste uci cyclo cross world cup telenet "
            "superprestige x2o badkamers trofee cyclocross cyclo-cross championships national championship road junior juniors women a to from".split())
 
@@ -176,27 +178,56 @@ def start_rates(hist, races, prev_of):
     return out
 
 
-def starters(race, lists, known):
-    """Riders on the official Belgian start list, when it is out."""
-    for l in lists:
-        if l["date"] == race["start"] and race["cat"] == "ME" and race["country"] == "BEL" and alike(l["name"], race["name"]) > .6:
-            text = " %s " % plain(l["text"])
-            got = set()
-            for k in known:
-                w = plain(k[0]).split()
-                if any(" %s " % " ".join(w[i:] + w[:i]) in text for i in range(1, len(w))):
-                    got.add(k)
-            if len(got) >= 20:
-                return got
+def attach_lists(coming, crosses, lists):
+    """Gives every coming race its official start list, if there is one."""
+    for r in coming:
+        r.pop("list", None)
+        if r["id"] in crosses:
+            r["list"] = crosses[r["id"]]
+            continue
+        for l in lists:
+            if not r["start"] <= l["date"] <= r["end"] or r["country"] != "BEL":
+                continue
+            if r["disc"] == "cx" and r["cls"] == "CN":
+                text = startlists.championship(l["text"], l["date"]).get((l["date"], r["cat"]))
+                if text:
+                    r["list"] = {"text": text, "url": l.get("url")}
+            elif r["disc"] == "road" and r["cat"] == "ME" and l["date"] == r["start"] and alike(l["name"], r["name"]) > .6:
+                r["list"] = {"text": l["text"], "url": l.get("url")}
+
+
+def starters(race, known):
+    """The riders on the official start list, or None when there is no list yet."""
+    if not race.get("list"):
+        return None
+    if "who" not in race["list"]:
+        text, got = " %s " % plain(race["list"]["text"]), set()
+        for k in known:
+            w = plain(k[0]).split()      # lists write the family name first
+            if any(" %s " % " ".join(w[i:] + w[:i]) in text for i in range(1, len(w))):
+                got.add(k)
+        race["list"]["who"] = got if len(got) >= (8 if race["disc"] == "cx" else 20) else None
+    return race["list"]["who"]
+
+
+def announced(name, race):
+    """True or False when the rider has said they will or will not start, else None."""
+    for p in PROGRAMMES:
+        if p["name"] == name and p["disc"] == race["disc"] and p["from"] <= race["start"] <= p["to"] and race["cat"] == "ME":
+            if race["start"] in p["yes"]:
+                return True
+            if p["only"] and race["start"] not in p["maybe"]:
+                return False
     return None
 
 
-def predict(race, prev, like, hist, form, w, rates, lists, today, retired):
+def predict(race, prev, like, hist, form, w, rates, today, retired):
     # A new venue has no last edition; the newest race of the same rank then stands in for it.
     model_race = prev if prev and prev.get("rows") else like
     near = ordinal(race["start"]) - today <= 14
     day = min(ordinal(race["start"]), today + 1)
-    listed = starters(race, lists, hist.by) if near else None
+    listed = starters(race, hist.by)
+    near = near or listed is not None
     before = {key(x) for x in model_race["rows"]} if model_race else set()
     chance, elite = {}, race["cat"] == "ME"
     for k, runs in hist.by.items():
@@ -209,7 +240,12 @@ def predict(race, prev, like, hist, form, w, rates, lists, today, retired):
             continue
         if elite and k not in before and not any(hist.events[n]["race"]["cat"] == "ME" for _, n, _, _ in runs[-12:]):
             continue
-        if race["cls"] in ("CN", "CM", "CC"):
+        said = announced(k[0], race) if listed is None else None
+        if said is False:
+            continue
+        if said:
+            chance[k] = .97
+        elif listed is None and race["cls"] in ("CN", "CM", "CC"):
             chance[k] = .9 if k in before else .6
         else:
             chance[k] = 1.0 if listed is not None else rates[(k in before, today - last[0] <= 14 if near else None)]
@@ -280,7 +316,7 @@ def series_keys(races, prev, same):
     return {r["id"]: look(r) for r in races}
 
 
-def rider_races(index, everything, prev, done, lists, hist, retired, today):
+def rider_races(index, everything, prev, done, hist, retired, today):
     """Which riders are in which race: the finishers of past races, the expected starters of coming ones."""
     where = {e["id"]: i for i, e in enumerate(index)}
     people = {}
@@ -303,7 +339,7 @@ def rider_races(index, everything, prev, done, lists, hist, retired, today):
                 if x[3] and r["cls"] not in ("CM", "CC", "CN", "1.Ncup", "2.Ncup") and r["start"] >= who["team"][0]:
                     who["team"] = [r["start"], x[3]]
             continue
-        listed = starters(r, lists, hist[r["disc"]].by) if ordinal(r["start"]) - today <= 14 else None
+        listed = starters(r, hist[r["disc"]].by)
         if listed:
             for k in listed:
                 person(hist[r["disc"]].by[k][-1][3])["up"].append([i, 1])
@@ -311,9 +347,12 @@ def rider_races(index, everything, prev, done, lists, hist, retired, today):
         p = prev.get(r["id"])
         if not p and r["disc"] == "cx" and r["cls"] != "CN":
             p = max((q for q in done if q["disc"] == "cx" and q["cat"] == r["cat"] and q["cls"] == r["cls"] and q["rows"]), key=lambda q: q["start"], default=None)
-        for x in (p or {}).get("rows", []):
-            if x[1] not in retired:
-                person(x)["up"].append([i, 0])
+        rows = [x for x in (p or {}).get("rows", []) if x[1] not in retired and announced(x[1], r) is not False]
+        for x in rows:
+            person(x)["up"].append([i, 0])
+        for who in {q["name"] for q in PROGRAMMES} - {x[1] for x in rows}:
+            if announced(who, r):
+                person(next(runs[-1][3] for k, runs in hist[r["disc"]].by.items() if k[0] == who))["up"].append([i, 0])
     out = []
     for k, w in people.items():
         ranks = [d[1] for d in w["done"] if isinstance(d[1], int)]
@@ -346,7 +385,8 @@ def main():
             with gzip.open(p, "rt") as f:
                 done += [r for rs in json.load(f).values() for r in rs]
         with gzip.open(snap, "rt") as f:
-            coming, youth, lists = json.load(f)
+            coming, youth, lists, *more = json.load(f)
+        crosses = more[0] if more else {}
     else:
         done = fetch.finished(a.cache, today, log)
         coming = fetch.upcoming(a.cache, today, log)
@@ -358,11 +398,13 @@ def main():
             youth, lists = [], []
             if os.path.exists(snap):
                 with gzip.open(snap, "rt") as f:
-                    _, youth, lists = json.load(f)
-        fetch.write_gz(snap, [coming, youth, lists])
+                    _, youth, lists, *_ = json.load(f)
+        crosses = startlists.collect(coming, today, plain, log)
+        fetch.write_gz(snap, [coming, youth, lists, crosses])
     if a.no_u17:
         youth = [r for r in youth if r["cat"] != "U17"]
-    make(done, coming, youth, lists, today, a.out, a.cache, notes, log, not a.no_u17)
+    attach_lists(coming, crosses, lists)
+    make(done, coming, youth, today, a.out, a.cache, notes, log, not a.no_u17)
 
 
 def learned(cache, today):
@@ -377,7 +419,7 @@ def learned(cache, today):
     return None
 
 
-def make(done, coming, youth, lists, today, out, cache, notes, log, u17=True):
+def make(done, coming, youth, today, out, cache, notes, log, u17=True):
     with open(os.path.join(HERE, "overrides.json")) as f:
         over = json.load(f)
     with open(os.path.join(HERE, "moments.json")) as f:
@@ -480,10 +522,13 @@ def make(done, coming, youth, lists, today, out, cache, notes, log, u17=True):
             like = max((q for q in done if q["disc"] == "cx" and r["disc"] == "cx" and q["cat"] == r["cat"] and q["cls"] == r["cls"] and q["cls"] != "CN" and q["rows"]),
                        key=lambda q: q["start"], default=None)
             if r["cat"] != "U17" and r["kind"] != "tt" and (r["disc"], kind) in W:
-                g = predict(r, p, like, hist[r["disc"]], form[r["disc"]], (W[r["disc"], kind], W[r["disc"], kind + " early"]), rates[r["disc"], kind], lists, tday, retired)
+                g = predict(r, p, like, hist[r["disc"]], form[r["disc"]], (W[r["disc"], kind], W[r["disc"], kind + " early"]), rates[r["disc"], kind], tday, retired)
                 if g:
                     full.update(g)
                     e["fav"] = [g["favs"][0]["name"], g["favs"][0]["pct"]]
+                    if g["basis"] == "startlist":
+                        e["list"] = True
+                        full["listUrl"], full["listed"] = r["list"]["url"], len(starters(r, hist[r["disc"]].by))
         else:
             full["result"] = result(r)
             w = full["result"]["rows"]
@@ -497,7 +542,7 @@ def make(done, coming, youth, lists, today, out, cache, notes, log, u17=True):
         with open(os.path.join(tmp, "race", r["id"] + ".json"), "w") as f:
             json.dump(full, f, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(tmp, "riders.json"), "w") as f:
-        json.dump(rider_races(index, everything, prev_of, done, lists, hist, retired, tday), f, ensure_ascii=False, separators=(",", ":"))
+        json.dump(rider_races(index, everything, prev_of, done, hist, retired, tday), f, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(tmp, "index.json"), "w") as f:
         json.dump({"made": dt.datetime.now().astimezone().isoformat(timespec="minutes"), "score": score, "u17": u17, "notes": notes, "races": index}, f, ensure_ascii=False, separators=(",", ":"))
     if os.path.isdir(out) and os.listdir(out) and not os.path.exists(os.path.join(out, "index.json")):

@@ -9,7 +9,7 @@ import fetch, model, startlists
 from model import key, ordinal, v
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = 2          # raise this when the model changes, so it learns afresh
+VERSION = 3          # raise this when the model changes, so it learns afresh
 with open(os.path.join(HERE, "programmes.json")) as f_:
     PROGRAMMES = json.load(f_)["riders"]
 STOP = set("the of de du des la le les van von der den and in men elite race classic tour gp grand prix cycliste uci cyclo cross world cup telenet "
@@ -256,7 +256,7 @@ def predict(race, prev, like, hist, form, w, rates, today, retired):
         top = set(sorted(chance, key=level, reverse=True)[:350])
         chance = {k: c for k, c in chance.items() if k in top or k in before}
     f = model.features(hist, chance, day, model_race["rows"] if model_race else None)
-    ks = sorted(f, key=lambda k: -(f[k][1] + f[k][3] + f[k][4]))[:150]
+    ks = sorted(f, key=lambda k: -(f[k][1] + f[k][3] + f[k][4] + 2 * f[k][6]))[:150]
     w = w[0] if near else w[1]
     u = [model.dot(w, f[k]) + model.math.log(chance[k]) for k in ks]
     p = model.softmax(u)
@@ -455,15 +455,19 @@ def make(done, coming, youth, today, out, cache, notes, log, u17=True):
     W, rates, hist, form, score = {}, {}, {}, {}, {}
     saved = learned(cache, today)
     for disc in ("road", "cx"):
+        hist[disc] = model.History([r for r in done if r["disc"] == disc])
+    hist["cx"].other = hist["road"]
+    for disc in ("road", "cx"):
         mine = [r for r in done if r["disc"] == disc]
-        hist[disc] = model.History(mine)
         form[disc] = Form(hist[disc], disc)
         start = (today - dt.timedelta(days=430)).isoformat()
         fits = {"day": lambda r: r["kind"] == "day" and r["cat"] == "ME" and r["cls"] in ("1.UWT", "1.Pro", "1.1", "CDM", "C1", "CM"),
                 "stage": lambda r: r["kind"] == "stage" and r["cat"] == "ME" and r["cls"] in ("2.UWT", "2.Pro", "2.1"),
                 "young": lambda r: r["kind"] == "day" and r["cat"] in ("MJ", "MU") and r["cls"] != "CN"}
         for name, ok in fits.items():
-            races = [r for r in mine if ok(r) and r["start"] >= start and r["id"] in prev_of]
+            cross = disc == "cx" and name == "day"      # few races a winter, so learn from two of them
+            races = [r for r in mine if ok(r) and (r["start"] >= (today - dt.timedelta(days=780)).isoformat() if cross else r["start"] >= start and r["id"] in prev_of)]
+            races.sort(key=lambda r: (r["start"], r["id"]))
             if len(races) < 12:
                 continue
             tag = disc + " " + name
@@ -472,8 +476,8 @@ def make(done, coming, youth, today, out, cache, notes, log, u17=True):
                 score[tag] = saved["score"][tag]
                 rates[disc, name] = {(a, None if b == "any" else b): x for a, b, x in saved["rates"][tag]}
                 continue
-            W[disc, name], score[disc + " " + name] = model.train(hist[disc], races, prev_of)
-            W[disc, name + " early"], early = model.train(hist[disc], races, prev_of, lead=100)
+            W[disc, name], score[disc + " " + name] = model.train(hist[disc], races, prev_of, cols=model.CROSS if cross else model.USUAL)
+            W[disc, name + " early"], early = model.train(hist[disc], races, prev_of, lead=100, cols=model.CROSS if cross else model.USUAL)
             log("  100 days ahead: %s" % early)
             rates[disc, name] = start_rates(hist[disc], races[-60:], prev_of)
             log("Win model %s/%s: %s" % (disc, name, score[disc + " " + name]))

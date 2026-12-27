@@ -1,0 +1,53 @@
+name: Update races and publish
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "23 5 * * *"     # every morning
+    - cron: "23 17 * * *"    # and after the day's races
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Tool for reading start lists
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+      - name: Finished races from earlier runs
+        uses: actions/cache/restore@v4
+        with:
+          path: collector/cache
+          key: races-${{ github.run_id }}
+          restore-keys: races-
+      - name: Collect races
+        run: python3 -B collector/build.py --no-u17
+      - name: Check before publishing
+        run: python3 -B collector/check.py site/data
+      - uses: actions/cache/save@v4
+        with:
+          path: collector/cache
+          key: races-${{ github.run_id }}
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

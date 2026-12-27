@@ -1,0 +1,50 @@
+{
+ "_note": "Riders who have stopped racing; they never appear as favourites.",
+ "retired": [
+  "Julian Alaphilippe",
+  "Nairo Quintana",
+  "Bauke Mollema",
+  "Magnus Cort",
+  "Pello Bilbao",
+  "Guillaume Boivin",
+  "Jasper De Buyst",
+  "Damiano Caruso",
+  "Jonas Hvideberg",
+  "Bob Jungels",
+  "Alexey Lutsenko",
+  "Luka Mezgec",
+  "Ben Swift",
+  "Max Walscheid",
+  "Simon Clarke",
+  "Ion Izagirre",
+  "Simon Yates"
+ ],
+ "same_race": [
+  [
+   "Classic Brugge-De Panne",
+   "Ronde Van Brugge - Tour of Bruges"
+  ],
+  [
+   "Gent-Wevelgem",
+   "In Flanders Fields - From Middelkerke to Wevelgem"
+  ],
+  [
+   "BEMER Cyclassics",
+   "ADAC Cyclassics"
+  ],
+  [
+   "Milano-Sanremo",
+   "Milan-San Remo"
+  ]
+ ],
+ "names": {
+  "Jonas Vingegaard Hansen": "Jonas Vingegaard",
+  "Lenny Sydney Martinez": "Lenny Martinez",
+  "Tibor del Grosso": "Tibor Del Grosso",
+  "Isaac del Toro Romero": "Isaac del Toro",
+  "Thomas Pidcock": "Tom Pidcock",
+  "Romain Gregoire": "Romain Grégoire",
+  "Benoit Cosnefroy": "Benoît Cosnefroy",
+  "Alex Aranburu Deva": "Alex Aranburu"
+ }
+}

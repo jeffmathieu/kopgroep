@@ -1,0 +1,11 @@
+# Only the phone app and what keeps it up to date. Race data is collected by the workflow, never committed.
+/*
+!/.gitignore
+!/.github/
+!/README.md
+!/site/
+!/collector/
+/site/data/
+/collector/cache/
+__pycache__/
+.DS_Store

@@ -113,6 +113,20 @@ def link_editions(races, same):
     return prev
 
 
+CATS = {"ME": "Elite", "MU": "U23", "MJ": "Juniors", "U17": "U17"}
+LEVELS = {"1.UWT": "WorldTour", "2.UWT": "WorldTour", "1.Pro": "ProSeries", "2.Pro": "ProSeries", "CDM": "World Cup", "CM": "World championship",
+          "CC": "Continental championship", "CN": "National championship", "1.Ncup": "Nations Cup", "2.Ncup": "Nations Cup"}
+
+
+def tag(race):
+    """The small text under a result: which category it was ridden in, and the level of the race."""
+    c = race["cls"] or ""
+    level = LEVELS.get(c) or (c if re.fullmatch(r"C[12]|[12]\.\d\w?", c) else "")
+    if level.lower() in pretty(race["name"]).lower():      # "World Cup Tábor" already says it
+        level = ""
+    return " · ".join(x for x in (CATS[race["cat"]], level) if x)
+
+
 class Form:
     def __init__(self, hist, disc):
         self.h, self.disc = hist, disc
@@ -135,13 +149,17 @@ class Form:
         def line(run):
             e = self.h.events[run[1]]
             lab = e["label"]
-            return [e["date"], pretty(e["race"]["name"]) + (" · overall" if lab == "GC" else " · " + lab if lab else ""), run[2][0] or run[2][5] or "–"]
+            return [e["date"], pretty(e["race"]["name"]) + (" · overall" if lab == "GC" else " · " + lab if lab else ""), run[2][0] or run[2][5] or "–", tag(e["race"])]
         worth = lambda run: -model.CLASS.get(self.h.events[run[1]]["race"]["cls"], .1) * v(run[2][0]) * (.5 if self.h.events[run[1]]["label"] not in ("", "GC") else 1)
         best = [r for r in sorted(by[use] + gcs, key=worth) if r[2][0] and r[2][0] <= 20][:4]
         last = runs[-1][2]
         # At championships riders wear their country's jersey; show the team they normally ride for.
         trade = next((x[3] for _, n, x in reversed(runs) if x[3] and self.h.events[n]["race"]["cls"] not in ("CM", "CC", "CN", "1.Ncup", "2.Ncup")), "")
-        out = {"season": use, "days": len(by[use]), "wins": ranks.count(1), "podiums": sum(r <= 3 for r in ranks), "top10": sum(r <= 10 for r in ranks),
+        won = defaultdict(int)
+        for _, n, x in by[use] + gcs:
+            if x[0] == 1:
+                won[self.h.events[n]["race"]["cat"]] += 1
+        out = {"won": dict(won), "season": use, "days": len(by[use]), "wins": ranks.count(1), "podiums": sum(r <= 3 for r in ranks), "top10": sum(r <= 10 for r in ranks),
                "best": [line(r) for r in best], "last": [line(r) for r in runs[-5:]][::-1], "team": trade, "nat": last[2], "lastDay": runs[-1][0]}
         self.memo[k] = out
         return out
@@ -266,8 +284,13 @@ def predict(race, prev, like, hist, form, w, rates, today, retired):
     def person(q, k):
         c = dict(form.card(k, today))
         c.pop("lastDay")
+        won = c.pop("won")
+        if set(won) - {race["cat"]}:      # wins against riders of another category: say so
+            c["winsIn"] = split(won)
         age = int(race["start"][:4]) - k[1] if k[1] else None
         return {"name": k[0], "age": age, "pct": round(100 * q, 1), "prev": prev_rank.get(k), **c}
+    small = lambda x: CATS[x] if CATS[x][0] == "U" else CATS[x].lower()
+    split = lambda won: "all " + small(next(iter(won))) if len(won) == 1 else ", ".join("%d %s" % (won[x], small(x)) for x in CATS if won.get(x))
     favs = [person(q, k) for q, k in ranked[:10]]
     # To watch: outside the first five, with a reason that comes straight from the results.
     watch, used = [], {f_["name"] for f_ in favs[:5]}
@@ -290,7 +313,7 @@ def predict(race, prev, like, hist, form, w, rates, today, retired):
         limit = int(race["start"][:4]) - 22
         pick(lambda k: "Only %d and already in the mix" % (int(race["start"][:4]) - k[1]), lambda k: f[k][1] if k[1] and k[1] >= limit else -99, fits, -2.6)
     pick(lambda k: "Does well in races like this one", lambda k: f[k][3], pool, -2.5)
-    pick(lambda k: "%d wins in %s" % (s_of(k)["wins"], s_of(k)["season"]), lambda k: s_of(k)["wins"], fits, 2)
+    pick(lambda k: "%d wins in %s" % (s_of(k)["wins"], s_of(k)["season"]) + (" (%s)" % split(s_of(k)["won"]) if set(s_of(k)["won"]) - {race["cat"]} else ""), lambda k: s_of(k)["wins"], fits, 2)
     return {"favs": favs, "watch": watch[:5], "basis": "startlist" if listed is not None else "expected", "early": not near}
 
 

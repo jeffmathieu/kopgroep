@@ -78,7 +78,7 @@ function found() {
 }
 function mineList() {
   const R = S.index.races, t = today();
-  const go = (r, right) => `<button class="link" data-race="${esc(r.id)}"><span class="grow">${esc(r.name)}</span><span class="soft">${right}</span></button>`;
+  const go = (r, right) => `<button class="link" data-race="${esc(r.id)}"><span class="grow">${esc(r.name)}<span class="t">${esc(label(r))}</span></span><span class="soft">${right}</span></button>`;
   const ps = (S.people || []).filter(p => S.riders.has(p.id));
   let h = '<h2>My riders</h2>';
   h += ps.length ? `<div class="list">${ps.map((p, i) => {
@@ -141,10 +141,10 @@ function result(res, title) {
   if (!h) h = '<div class="empty">The result has not been published yet.</div>';
   return h;
 }
-function runs(rows) { return `<table class="runs">${rows.map(r => `<tr><td class="num">${esc(r[2])}</td><td>${esc(r[1])}</td><td>${short(r[0])}</td></tr>`).join('')}</table>`; }
+function runs(rows) { return `<table class="runs">${rows.map(r => `<tr><td class="num">${esc(r[2])}</td><td>${esc(r[1])}${r[3] ? `<span class="t">${esc(r[3])}</span>` : ''}</td><td>${short(r[0])}</td></tr>`).join('')}</table>`; }
 function rider(f, id, max) {
   const on = S.open === id;
-  const facts = [f.age ? `${f.age} years` : null, `${f.season}: ${f.wins} ${f.wins === 1 ? 'win' : 'wins'}, ${f.podiums} ${f.podiums === 1 ? 'podium' : 'podiums'}, ${f.top10} top 10s in ${f.days} race days`];
+  const facts = [f.age ? `${f.age} years` : null, `${f.season}: ${f.wins} ${f.wins === 1 ? 'win' : 'wins'}${f.winsIn ? ` (${f.winsIn})` : ''}, ${f.podiums} ${f.podiums === 1 ? 'podium' : 'podiums'}, ${f.top10} top 10s in ${f.days} race days`];
   return `<div class="line card">${star('riders', rid(f.name, f.nat), f.name)}<button class="rider" data-open="${id}" aria-expanded="${on}"><span class="top"><span class="who">${flag(f.nat)} ${esc(f.name)}</span><span class="pct num">${pct(f.pct)}</span></span>
   ${max ? `<span class="bar" style="display:block"><i style="width:${Math.max(1.5, f.pct / max * 100)}%"></i></span>` : `<span class="why" style="display:block">${esc(f.why)}</span>`}
   <span class="soft small" style="display:block">${facts.filter(Boolean).map(esc).join('<br>')}</span></button></div>

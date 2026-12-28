@@ -75,6 +75,7 @@ input[type=search] { width: 100%; min-height: 44px; font: inherit; color: inheri
 .open h3 { font-size: 14px; margin: 10px 0 4px; color: var(--soft); }
 .runs { width: 100%; border-collapse: collapse; font-size: 14px; }
 .runs td { padding: 4px 0; vertical-align: top; }
+.runs .t, .link .t { display: block; font-size: 12px; color: var(--soft); }
 .runs td:first-child { width: 40px; font-weight: 700; }
 .runs td:last-child { text-align: right; color: var(--soft); white-space: nowrap; padding-left: 10px; }
 

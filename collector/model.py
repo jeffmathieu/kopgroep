@@ -1,10 +1,12 @@
 """Win chances. Learned from finished races, never typed in by hand.
 
-Each rider gets nine numbers before a race: recent form, form over the year,
+Each rider gets ten numbers before a race: recent form, form over the year,
 results in races that suit the same riders (total and average), peak level, the
-result in this race last year, average result per start (long and short term),
-and level in the other discipline. Elite cyclo-cross leaves out the totals: they
-reward riding every week, and badly underrated road stars who race a few crosses. A softmax over the start list turns them into chances, with weights
+record in this very race over the years, average result per start (long and short term),
+level in the other discipline, and how well they have done over the years in
+this race and in races that suit the same riders. Elite cyclo-cross leaves out
+the totals: they reward riding every week, and badly underrated road stars who
+race a few crosses. A softmax over the start list turns them into chances, with weights
 fitted on past races and checked on races the fit has not seen.
 """
 import datetime as dt, math
@@ -28,6 +30,7 @@ class History:
     def __init__(self, races):
         self.events, self.by, self.memo = [], defaultdict(list), {}
         self.other = None      # the same riders in the other discipline
+        self.career = self     # the same results plus the bigger races of earlier seasons
         for r in races:
             w = CLASS.get(r["cls"], .1) * (.4 if r["cat"] != "ME" and r["cls"] in ("CDM", "C1", "C2", "CM", "CC", "CN") else 1)
             if r["kind"] == "stage":
@@ -71,8 +74,41 @@ def strength(hist, k, day):
     return got
 
 
-def features(hist, riders, day, prev_rows):
-    """Nine numbers per rider, using only results from before `day`."""
+def over_the_years(career, riders, day, past):
+    """Average result in earlier editions of this race and in races where the same riders do well.
+    `past` is [(years ago, rows)]; results fade slowly, so a specialist stays a specialist."""
+    best, sim, out = defaultdict(float), defaultdict(float), {}
+    for years, rows in past:
+        for x in rows:
+            if v(x[0]):
+                best[key(x)] += v(x[0]) * .8 ** (years - 1)
+    size = math.sqrt(sum(a * a for a in best.values())) or 1
+    for k, a in best.items():
+        for d, n, _, _ in career.by.get(k, ()):
+            if d >= day:
+                break
+            sim[n] += a * career.events[n]["vec"].get(k, 0)
+    for n in sim:
+        sim[n] = (sim[n] / (size * career.events[n]["norm"])) ** 2
+    for k in riders:
+        s = w = 0.0
+        for d, n, p, _ in career.by.get(k, ()):
+            if d >= day:
+                break
+            if n in sim:
+                f = sim[n] * .5 ** ((day - d) / 900)
+                s, w = s + f * p, w + f * career.events[n]["w"]
+        out[k] = math.log(.02 + s / (w + .3))
+    return out
+
+
+def features(hist, riders, day, prev_rows, past=()):
+    """Ten numbers per rider, using only results from before `day`."""
+    years = over_the_years(hist.career, riders, day, past)
+    own = defaultdict(float)       # the record in this very race: every good edition adds to it
+    for ago, rows in past:
+        for x in rows:
+            own[key(x)] += v(x[0]) * .85 ** (ago - 1)
     prev = {key(x): v(x[0]) for x in prev_rows or [] if v(x[0])}
     pn = math.sqrt(sum(a * a for a in prev.values())) or 1
     sim = defaultdict(float)
@@ -94,15 +130,15 @@ def features(hist, riders, day, prev_rows):
                 suit += s * p
                 met += s * hist.events[n]["w"]
         recent, year, peak = strength(hist, k, day)
-        out[k] = [math.log(.05 + recent), math.log(.05 + year), math.log(.02 + suit), math.log(.02 + suit / met), math.log(.03 + peak), prev.get(k, 0)]
+        out[k] = [math.log(.05 + recent), math.log(.05 + year), math.log(.02 + suit), math.log(.02 + suit / met), math.log(.03 + peak), min(own.get(k, 0), 3)]
         a, b = per_start(hist, k, day)
         other = strength(hist.other, k, day)[2] if hist.other and k in hist.other.by else 0
-        out[k] += [math.log(.03 + a), math.log(.03 + b), math.log(.05 + other)]
+        out[k] += [math.log(.03 + a), math.log(.03 + b), math.log(.05 + other), years[k]]
     return out
 
 
-NF = 9
-USUAL, CROSS = (0, 1, 2, 3, 4, 5), (3, 4, 5, 6, 7, 8)
+NF = 10
+USUAL, YOUNG, CROSS = (0, 1, 4, 5, 9), (0, 1, 2, 3, 4, 5), (3, 4, 5, 6, 7, 8, 9)
 
 
 def per_start(hist, k, day):
@@ -139,14 +175,14 @@ def fit(samples, cols=USUAL, steps=140, l2=.02):
     for _ in range(steps):
         g, n = [0.0] * NF, 0
         for X, top in samples:
-            gone = set()
-            for t in top:
-                idx = [i for i in range(len(X)) if i not in gone]
-                p = softmax([dot(w, X[i]) for i in idx])
+            e = [math.exp(sum(w[j] * x[j] for j in cols)) for x in X]
+            total, mean = sum(e), {j: sum(q * x[j] for q, x in zip(e, X)) for j in cols}
+            for t in top:      # the winner against everyone, then second against the rest, then third
                 for j in cols:
-                    g[j] += X[t][j] - sum(q * X[i][j] for q, i in zip(p, idx))
+                    g[j] += X[t][j] - mean[j] / total
+                    mean[j] -= e[t] * X[t][j]
+                total -= e[t]
                 n += 1
-                gone.add(t)
         for j in cols:
             speed[j] = .8 * speed[j] + g[j] / n - l2 * w[j]
             w[j] += .25 * speed[j]
@@ -154,33 +190,34 @@ def fit(samples, cols=USUAL, steps=140, l2=.02):
     return [a * best for a in w]
 
 
-def sample(hist, race, prev, lead=0):
+def sample(hist, race, prev, lead=0, past=()):
     riders = [key(x) for x in race["rows"]]
     podium = [key(x) for x in race["rows"] if x[0] in (1, 2, 3)][:3]
     if len(podium) < 3 or len(riders) < 15:
         return None
-    f = features(hist, riders, ordinal(race["start"]) - lead, prev["rows"] if prev else None)
+    f = features(hist, riders, ordinal(race["start"]) - lead, prev["rows"] if prev else None, past)
     keep = sorted(f, key=lambda k: -(f[k][1] + f[k][3] + f[k][4] + 2 * f[k][6]))[:50]
     keep += [k for k in podium if k not in keep]
     return [f[k] for k in keep], [keep.index(k) for k in podium]
 
 
-def train(hist, races, prev_of, lead=0, cols=USUAL):
+def train(hist, races, prev_of, lead=0, cols=USUAL, past_of={}):
     """Weights, plus how well they did on races left out of the fit.
 
     `lead` is how many days beforehand we look: far-off races get weights of their own,
     because today's form says little about them.
     """
-    s = [x for x in (sample(hist, r, prev_of.get(r["id"]), lead) for r in races) if x]
+    s = [x for x in (sample(hist, r, prev_of.get(r["id"]), lead, [(y, q["rows"]) for y, q in past_of.get(r["id"], ())]) for r in races) if x]
     hit = {1: 0, 3: 0, 5: 0}
-    said = 0.0
+    said = loss = 0.0
     for fold in (0, 1):
         w = fit([x for i, x in enumerate(s) if i % 2 != fold], cols)
         for X, top in (x for i, x in enumerate(s) if i % 2 == fold):
             p = softmax([dot(w, x) for x in X])
             order = sorted(range(len(p)), key=lambda i: -p[i])
             said += p[order[0]]
+            loss -= math.log(p[top[0]])
             for n in hit:
                 hit[n] += top[0] in order[:n]
     n = max(len(s), 1)
-    return fit(s, cols), {"races": len(s), "top1": round(100 * hit[1] / n), "top3": round(100 * hit[3] / n), "top5": round(100 * hit[5] / n), "said1": round(100 * said / n)}
+    return fit(s, cols), {"races": len(s), "top1": round(100 * hit[1] / n), "top3": round(100 * hit[3] / n), "top5": round(100 * hit[5] / n), "said1": round(100 * said / n), "loss": round(loss / n, 3)}

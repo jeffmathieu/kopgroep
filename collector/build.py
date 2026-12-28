@@ -9,7 +9,7 @@ import fetch, model, startlists
 from model import key, ordinal, v
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-VERSION = 3          # raise this when the model changes, so it learns afresh
+VERSION = 4          # raise this when the model changes, so it learns afresh
 with open(os.path.join(HERE, "programmes.json")) as f_:
     PROGRAMMES = json.load(f_)["riders"]
 STOP = set("the of de du des la le les van von der den and in men elite race classic tour gp grand prix cycliste uci cyclo cross world cup telenet "
@@ -113,6 +113,39 @@ def link_editions(races, same):
     return prev
 
 
+def earlier_editions(races, pool, prev, same):
+    """For every race its earlier editions, newest first: {id: [(years ago, race)]}."""
+    alias = {plain(n): group[0] for group in same for n in group}
+    memo = {}
+
+    def name(r):
+        if r["name"] not in memo:
+            memo[r["name"]] = alias.get(plain(pretty(r["name"])), pretty(r["name"]))
+        return memo[r["name"]]
+    groups, out = defaultdict(list), {}
+    for q in pool:
+        if q.get("rows"):
+            groups[(q["disc"], q["cat"], q["kind"])].append((ordinal(q["start"]), q))
+    for r in races:
+        d, best, p, n = ordinal(r["start"]), {}, prev.get(r["id"]), 1
+        while p and p.get("rows") and n < 5:       # the editions already linked one by one
+            best[n], p, n = (9, p), prev.get(p["id"]), n + 1
+        if r["cat"] == "ME" and r["cls"] not in ("CN", "CC"):
+            for day, q in groups[(r["disc"], r["cat"], r["kind"])]:
+                gap = d - day
+                years = int(season(r["disc"], r["start"])[:4]) - int(season(q["disc"], q["start"])[:4])
+                if years < 1 or (r["cls"] == "CM") != (q["cls"] == "CM") or q["cls"] in ("CN", "CC") or best.get(years, (0,))[0] == 9:
+                    continue
+                if r["cls"] != "CM" and q["country"] != r["country"]:
+                    continue
+                s = 1 if r["cls"] == "CM" else alike(name(r), name(q))
+                s -= abs(gap - years * 365.25) / 400 * (.3 if q["start"][:4] in ("2020", "2021") else 1)      # many spring races moved to autumn
+                if s > .5 and s > best.get(years, (0,))[0]:
+                    best[years] = (s, q)
+        out[r["id"]] = [(y, best[y][1]) for y in sorted(best)]
+    return out
+
+
 CATS = {"ME": "Elite", "MU": "U23", "MJ": "Juniors", "U17": "U17"}
 LEVELS = {"1.UWT": "WorldTour", "2.UWT": "WorldTour", "1.Pro": "ProSeries", "2.Pro": "ProSeries", "CDM": "World Cup", "CM": "World championship",
           "CC": "Continental championship", "CN": "National championship", "1.Ncup": "Nations Cup", "2.Ncup": "Nations Cup"}
@@ -175,24 +208,26 @@ def eligible(cat, disc, born, date, nat, race):
     return cat == "ME"
 
 
-def start_rates(hist, races, prev_of):
-    """How often riders really turn up, from last season: by 'rode it last year' and 'raced in the last two weeks'."""
+def start_rates(hist, races, prev_of, past_of):
+    """How often riders really turn up, from last season: by 'rode it last year' (2), 'rode it in the three years
+    before' (1) or neither (0), and by 'raced in the last two weeks'."""
     n, hit = defaultdict(int), defaultdict(int)
     for r in races:
         p = prev_of.get(r["id"])
         if not p:
             continue
         day, there, before = ordinal(r["start"]), {key(x) for x in r["rows"]}, {key(x) for x in p["rows"]}
+        earlier = {key(x) for y, q in past_of[r["id"]] if y <= 4 for x in q["rows"]}
         for k, runs in hist.by.items():
             past = [d for d, *_ in runs if day - 200 < d < day]
             if not past or sum(q for d, _, q, _ in runs if d < day) < .25:
                 continue
-            c = (k in before, day - past[-1] <= 14)
+            c = (2 if k in before else int(k in earlier), day - past[-1] <= 14)
             n[c] += 1
             hit[c] += k in there
     rate = lambda cs: (sum(hit[c] for c in cs) + 1) / (sum(n[c] for c in cs) + 4)
-    out = {(a, b): rate([(a, b)]) for a in (True, False) for b in (True, False)}
-    out.update({(a, None): rate([(a, True), (a, False)]) for a in (True, False)})
+    out = {(a, b): rate([(a, b)]) for a in (0, 1, 2) for b in (True, False)}
+    out.update({(a, None): rate([(a, True), (a, False)]) for a in (0, 1, 2)})
     return out
 
 
@@ -239,7 +274,7 @@ def announced(name, race):
     return None
 
 
-def predict(race, prev, like, hist, form, w, rates, today, retired):
+def predict(race, prev, like, hist, form, w, rates, today, retired, past=()):
     # A new venue has no last edition; the newest race of the same rank then stands in for it.
     model_race = prev if prev and prev.get("rows") else like
     near = ordinal(race["start"]) - today <= 14
@@ -247,6 +282,7 @@ def predict(race, prev, like, hist, form, w, rates, today, retired):
     listed = starters(race, hist.by)
     near = near or listed is not None
     before = {key(x) for x in model_race["rows"]} if model_race else set()
+    earlier = {key(x) for y, q in past if y <= 4 for x in q["rows"]}
     chance, elite = {}, race["cat"] == "ME"
     for k, runs in hist.by.items():
         if k[0] in retired or (listed is not None and k not in listed):
@@ -266,20 +302,26 @@ def predict(race, prev, like, hist, form, w, rates, today, retired):
         elif listed is None and race["cls"] in ("CN", "CM", "CC"):
             chance[k] = .9 if k in before else .6
         else:
-            chance[k] = 1.0 if listed is not None else rates[(k in before, today - last[0] <= 14 if near else None)]
+            chance[k] = 1.0 if listed is not None else rates[(2 if k in before else int(k in earlier), today - last[0] <= 14 if near else None)]
     if len(chance) < 5:
         return None
     if len(chance) > 350:      # riders with next to no results cannot reach the list anyway
         level = lambda k: sum(model.strength(hist, k, day)[1:])
         top = set(sorted(chance, key=level, reverse=True)[:350])
         chance = {k: c for k, c in chance.items() if k in top or k in before}
-    f = model.features(hist, chance, day, model_race["rows"] if model_race else None)
+    f = model.features(hist, chance, day, model_race["rows"] if model_race else None,
+                       [(y, q["rows"]) for y, q in past] or ([(1, model_race["rows"])] if model_race else []))
     ks = sorted(f, key=lambda k: -(f[k][1] + f[k][3] + f[k][4] + 2 * f[k][6]))[:150]
     w = w[0] if near else w[1]
     u = [model.dot(w, f[k]) + model.math.log(chance[k]) for k in ks]
     p = model.softmax(u)
     ranked = sorted(zip(p, ks), reverse=True)
     prev_rank = {key(x): x[0] for x in prev["rows"]} if prev and prev.get("rows") else {}
+    here = defaultdict(list)       # every start in this race: [year, rank or status]
+    for _, q in past:
+        for x in q["rows"]:
+            if x[5] != "DNS":
+                here[key(x)].append([int(q["start"][:4]), x[0] or x[5] or "–"])
 
     def person(q, k):
         c = dict(form.card(k, today))
@@ -288,7 +330,7 @@ def predict(race, prev, like, hist, form, w, rates, today, retired):
         if set(won) - {race["cat"]}:      # wins against riders of another category: say so
             c["winsIn"] = split(won)
         age = int(race["start"][:4]) - k[1] if k[1] else None
-        return {"name": k[0], "age": age, "pct": round(100 * q, 1), "prev": prev_rank.get(k), **c}
+        return {"name": k[0], "age": age, "pct": round(100 * q, 1), "prev": prev_rank.get(k), "here": here.get(k, []), **c}
     small = lambda x: CATS[x] if CATS[x][0] == "U" else CATS[x].lower()
     split = lambda won: "all " + small(next(iter(won))) if len(won) == 1 else ", ".join("%d %s" % (won[x], small(x)) for x in CATS if won.get(x))
     favs = [person(q, k) for q, k in ranked[:10]]
@@ -403,7 +445,10 @@ def main():
     snap = os.path.join(a.cache, "coming.json.gz")
     notes = []
     if a.offline:
-        done = []
+        done, older = [], []
+        for p in glob.glob(os.path.join(a.cache, "older-*.gz")):
+            with gzip.open(p, "rt") as f:
+                older += [r for k, rs in json.load(f).items() if k != "complete" for r in rs]
         for p in glob.glob(os.path.join(a.cache, "road-*.gz")) + glob.glob(os.path.join(a.cache, "cx-*.gz")):
             with gzip.open(p, "rt") as f:
                 done += [r for rs in json.load(f).values() for r in rs]
@@ -412,6 +457,7 @@ def main():
         crosses = more[0] if more else {}
     else:
         done = fetch.finished(a.cache, today, log)
+        older = fetch.older_editions(a.cache, today, log)
         coming = fetch.upcoming(a.cache, today, log)
         try:
             youth, lists = fetch.belgian(a.cache, today, log, not a.no_u17)
@@ -427,7 +473,7 @@ def main():
     if a.no_u17:
         youth = [r for r in youth if r["cat"] != "U17"]
     attach_lists(coming, crosses, lists)
-    make(done, coming, youth, today, a.out, a.cache, notes, log, not a.no_u17)
+    make(done, coming, youth, today, a.out, a.cache, notes, log, not a.no_u17, older)
 
 
 def learned(cache, today):
@@ -442,7 +488,7 @@ def learned(cache, today):
     return None
 
 
-def make(done, coming, youth, today, out, cache, notes, log, u17=True):
+def make(done, coming, youth, today, out, cache, notes, log, u17=True, older=()):
     with open(os.path.join(HERE, "overrides.json")) as f:
         over = json.load(f)
     with open(os.path.join(HERE, "moments.json")) as f:
@@ -457,7 +503,8 @@ def make(done, coming, youth, today, out, cache, notes, log, u17=True):
                 x[1] = re.sub(r" de ", " De ", x[1])
     for r in youth:
         names(r["rows"])
-    for r in done:
+    older = [r for r in older if r.get("rows")]
+    for r in done + older:
         r.setdefault("rows", [])
         for part in [r, *r.get("stages", [])]:
             names(part["rows"])
@@ -473,23 +520,26 @@ def make(done, coming, youth, today, out, cache, notes, log, u17=True):
     everything = done + coming + youth
     prev_of = link_editions(everything, over["same_race"])
     keys = series_keys(everything, prev_of, over["same_race"])
+    past_of = earlier_editions(everything, done + older, prev_of, over["same_race"])
     log("Last year's edition found for %d of %d coming races" % (sum(r["id"] in prev_of for r in coming), len(coming)))
 
     W, rates, hist, form, score = {}, {}, {}, {}, {}
     saved = learned(cache, today)
     for disc in ("road", "cx"):
         hist[disc] = model.History([r for r in done if r["disc"] == disc])
+        hist[disc].career = model.History([r for r in done + older if r["disc"] == disc])
     hist["cx"].other = hist["road"]
     for disc in ("road", "cx"):
         mine = [r for r in done if r["disc"] == disc]
         form[disc] = Form(hist[disc], disc)
-        start = (today - dt.timedelta(days=430)).isoformat()
+        # Learn from every race with two months of results before it.
+        start = (dt.date.fromisoformat(min(r["start"] for r in mine)) + dt.timedelta(days=59)).isoformat()
         fits = {"day": lambda r: r["kind"] == "day" and r["cat"] == "ME" and r["cls"] in ("1.UWT", "1.Pro", "1.1", "CDM", "C1", "CM"),
                 "stage": lambda r: r["kind"] == "stage" and r["cat"] == "ME" and r["cls"] in ("2.UWT", "2.Pro", "2.1"),
                 "young": lambda r: r["kind"] == "day" and r["cat"] in ("MJ", "MU") and r["cls"] != "CN"}
         for name, ok in fits.items():
             cross = disc == "cx" and name == "day"      # few races a winter, so learn from two of them
-            races = [r for r in mine if ok(r) and (r["start"] >= (today - dt.timedelta(days=780)).isoformat() if cross else r["start"] >= start and r["id"] in prev_of)]
+            races = [r for r in mine if ok(r) and (r["start"] >= (today - dt.timedelta(days=780)).isoformat() if cross else r["start"] >= start and past_of[r["id"]])]
             races.sort(key=lambda r: (r["start"], r["id"]))
             if len(races) < 12:
                 continue
@@ -499,10 +549,11 @@ def make(done, coming, youth, today, out, cache, notes, log, u17=True):
                 score[tag] = saved["score"][tag]
                 rates[disc, name] = {(a, None if b == "any" else b): x for a, b, x in saved["rates"][tag]}
                 continue
-            W[disc, name], score[disc + " " + name] = model.train(hist[disc], races, prev_of, cols=model.CROSS if cross else model.USUAL)
-            W[disc, name + " early"], early = model.train(hist[disc], races, prev_of, lead=100, cols=model.CROSS if cross else model.USUAL)
+            cols = model.CROSS if cross else model.YOUNG if name == "young" else model.USUAL
+            W[disc, name], score[disc + " " + name] = model.train(hist[disc], races, prev_of, cols=cols, past_of=past_of)
+            W[disc, name + " early"], early = model.train(hist[disc], races, prev_of, lead=100, cols=cols, past_of=past_of)
             log("  100 days ahead: %s" % early)
-            rates[disc, name] = start_rates(hist[disc], races[-60:], prev_of)
+            rates[disc, name] = start_rates(hist[disc], races[-60:], prev_of, past_of)
             log("Win model %s/%s: %s" % (disc, name, score[disc + " " + name]))
 
     if not saved:
@@ -549,7 +600,7 @@ def make(done, coming, youth, today, out, cache, notes, log, u17=True):
             like = max((q for q in done if q["disc"] == "cx" and r["disc"] == "cx" and q["cat"] == r["cat"] and q["cls"] == r["cls"] and q["cls"] != "CN" and q["rows"]),
                        key=lambda q: q["start"], default=None)
             if r["cat"] != "U17" and r["kind"] != "tt" and (r["disc"], kind) in W:
-                g = predict(r, p, like, hist[r["disc"]], form[r["disc"]], (W[r["disc"], kind], W[r["disc"], kind + " early"]), rates[r["disc"], kind], tday, retired)
+                g = predict(r, p, like, hist[r["disc"]], form[r["disc"]], (W[r["disc"], kind], W[r["disc"], kind + " early"]), rates[r["disc"], kind], tday, retired, past_of[r["id"]])
                 if g:
                     full.update(g)
                     e["fav"] = [g["favs"][0]["name"], g["favs"][0]["pct"]]

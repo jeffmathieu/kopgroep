@@ -144,11 +144,12 @@ function result(res, title) {
 function runs(rows) { return `<table class="runs">${rows.map(r => `<tr><td class="num">${esc(r[2])}</td><td>${esc(r[1])}${r[3] ? `<span class="t">${esc(r[3])}</span>` : ''}</td><td>${short(r[0])}</td></tr>`).join('')}</table>`; }
 function rider(f, id, max) {
   const on = S.open === id;
-  const facts = [f.age ? `${f.age} years` : null, `${f.season}: ${f.wins} ${f.wins === 1 ? 'win' : 'wins'}${f.winsIn ? ` (${f.winsIn})` : ''}, ${f.podiums} ${f.podiums === 1 ? 'podium' : 'podiums'}, ${f.top10} top 10s in ${f.days} race days`];
+  const facts = [f.age ? `${f.age} years` : null, `${f.season}: ${f.wins} ${f.wins === 1 ? 'win' : 'wins'}${f.winsIn ? ` (${f.winsIn})` : ''}, ${f.podiums} ${f.podiums === 1 ? 'podium' : 'podiums'}, ${f.top10} top 10s in ${f.days} race days`,
+    f.here && f.here.length ? 'This race: ' + f.here.slice(0, 8).map(([y, n]) => `${nth(n)} in ${y}`).join(', ') : null];
   return `<div class="line card">${star('riders', rid(f.name, f.nat), f.name)}<button class="rider" data-open="${id}" aria-expanded="${on}"><span class="top"><span class="who">${flag(f.nat)} ${esc(f.name)}</span><span class="pct num">${pct(f.pct)}</span></span>
   ${max ? `<span class="bar" style="display:block"><i style="width:${Math.max(1.5, f.pct / max * 100)}%"></i></span>` : `<span class="why" style="display:block">${esc(f.why)}</span>`}
   <span class="soft small" style="display:block">${facts.filter(Boolean).map(esc).join('<br>')}</span></button></div>
-  ${on ? `<div class="open">${f.team ? `<p class="small soft">${esc(f.team)}</p>` : ''}${f.prev ? `<p class="small">Last year in this race: ${esc(f.prev)}</p>` : ''}<h3>Best of ${esc(f.season)}</h3>${f.best.length ? runs(f.best) : '<p class="small soft">No top 20 yet.</p>'}<h3>Latest races</h3>${runs(f.last)}</div>` : ''}`;
+  ${on ? `<div class="open">${f.team ? `<p class="small soft">${esc(f.team)}</p>` : ''}<h3>Best of ${esc(f.season)}</h3>${f.best.length ? runs(f.best) : '<p class="small soft">No top 20 yet.</p>'}<h3>Latest races</h3>${runs(f.last)}</div>` : ''}`;
 }
 function sheet() {
   const r = S.race, up = !!r.favs || r.up;

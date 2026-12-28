@@ -104,8 +104,8 @@ def rows(results):
     return out, win
 
 
-def competition(disc, c):
-    """One finished UCI competition -> list of races we follow."""
+def competition(disc, c, only=None, overall=False):
+    """One finished UCI competition -> list of races we follow. `overall` skips the stages."""
     base = {"comp": c["CompetitionId"], "disc": "road" if disc == ROAD else "cx", "name": c["CompetitionName"].strip(),
             "cls": c["ClassCode"], "country": c["CountryIsoCode3"]}
     races = uci("Races", disciplineId=disc, competitionId=c["CompetitionId"])
@@ -113,7 +113,9 @@ def competition(disc, c):
     is_stage = c["ClassCode"].startswith("2.")
     for r in races:
         cat = CATS.get(r["CategoryCode"])
-        if not cat or r["RaceTypeCode"] in ("TTM", "CRO-TR"):
+        if not cat or r["RaceTypeCode"] in ("TTM", "CRO-TR") or (only and cat != only):
+            continue
+        if overall and is_stage and "final" not in r["RaceName"].lower():
             continue
         ev = uci("Events", disciplineId=disc, raceId=r["Id"])
         ev = [e for e in ev if not e["IsTeamEvent"]]
@@ -175,6 +177,44 @@ def season_races(cache, disc, year, sid, today, log):
     if todo and failed == len(todo):
         raise RuntimeError("the UCI results service did not answer")
     return [r for rs in old.values() for r in rs]
+
+
+OLDER = 6            # seasons before the ones we have in full
+OLD_CLASSES = {ROAD: ("1.UWT", "2.UWT", "1.Pro", "2.Pro", "CM"), CX: ("CDM", "C1", "CM")}
+
+
+def older_editions(cache, today, log):
+    """Elite results of the bigger races in earlier seasons, to know who does well in a race year after year.
+    These never change, so each season is fetched once."""
+    out = []
+    for disc in (ROAD, CX):
+        seasons = json.loads(http("https://dataride.uci.ch/iframe/GetDisciplineSeasons/?disciplineId=%d" % disc))
+        for s in seasons[3:3 + OLDER]:
+            path = os.path.join(cache, "older-%s-%s.json.gz" % ("road" if disc == ROAD else "cx", s["Year"]))
+            old = {}
+            if os.path.exists(path):
+                with gzip.open(path, "rt") as f:
+                    old = json.load(f)
+            if not old.get("complete"):
+                f = {}
+                for i, (k, v) in enumerate((("RaceTypeId", 0), ("CategoryId", CAT_IDS["ME"]), ("SeasonId", s["Id"]))):
+                    f["filter[filters][%d][field]" % i], f["filter[filters][%d][value]" % i] = k, v
+                comps = [c for c in uci("Competitions", disciplineId=disc, **{"sort[0][field]": "StartDate", "sort[0][dir]": "desc"}, **f) if c["ClassCode"] in OLD_CLASSES[disc] and str(c["CompetitionId"]) not in old]
+                failed = 0
+                with cf.ThreadPoolExecutor(WORKERS) as pool:
+                    jobs = {pool.submit(competition, disc, c, "ME", True): c for c in comps}
+                    for j in cf.as_completed(jobs):
+                        try:
+                            old[str(jobs[j]["CompetitionId"])] = j.result()
+                        except Exception as e:
+                            failed += 1
+                            log("  skipped %s: %s" % (jobs[j]["CompetitionName"], e))
+                log("Earlier editions %s %s: %d fetched, %d failed" % ("road" if disc == ROAD else "cyclo-cross", s["Year"], len(comps) - failed, failed))
+                if not failed:
+                    old["complete"] = True
+                write_gz(path, old)
+            out += [r for k, rs in old.items() if k != "complete" for r in rs]
+    return out
 
 
 def write_gz(path, obj):

@@ -85,11 +85,11 @@ function mineList() {
     const up = p.up.map(([k, x]) => [R[k], x]).filter(([r]) => r && r.end >= t).sort((a, b) => a[0].start < b[0].start ? -1 : 1);
     const done = p.done.map(([k, x]) => [R[k], x]).filter(([r]) => r).sort((a, b) => a[0].end < b[0].end ? 1 : -1);
     return `<div class="fav"><div class="line"><span class="grow"><b>${flag(p.nat)} ${esc(p.name)}</b><span class="t">${esc(p.team)}</span></span>${star('riders', p.id, p.name)}</div>
-      ${up.length ? `<h3>${up[0][1] ? 'Next' : 'Expected next'}</h3>${up.slice(0, 3).map(([r]) => go(r, short(r.start))).join('')}` : ''}${done.length ? `<h3>Latest</h3>${done.slice(0, 3).map(([r, x]) => go(r, S.hide ? short(r.end) : `${esc(nth(x))}, ${short(r.end)}`)).join('')}` : ''}</div>`; }).join('')}</div>`
+      ${up.length ? `<h3>${up[0][1] ? 'Next' : 'Expected next'}</h3>${up.slice(0, 3).map(([r]) => go(r, short(r.start) + (r.time ? ', ' + r.time : ''))).join('')}` : ''}${done.length ? `<h3>Latest</h3>${done.slice(0, 3).map(([r, x]) => go(r, S.hide ? short(r.end) : `${esc(nth(x))}, ${short(r.end)}`)).join('')}` : ''}</div>`; }).join('')}</div>`
     : `<p class="soft">${S.riders.size && !S.people ? 'Your riders could not be loaded. Check your connection.' : 'Tap the star next to a rider, here or in a race.'}</p>`;
   h += '<h2>My races</h2>';
   const byKey = [...S.races].map(k => { const all = R.filter(r => r.key === k); return [k, all.find(r => r.up && r.end >= t) || all[all.length - 1]]; }).filter(x => x[1]).sort((a, b) => a[1].start < b[1].start ? -1 : 1);
-  h += byKey.length ? `<div class="list">${byKey.map(([k, r]) => `<div class="line"><button class="grow" data-race="${esc(r.id)}"><b>${flag(r.country)} ${esc(r.name)}</b><span class="t">${esc(label(r))}<br>${r.up ? '' : 'Last edition: '}${fmt(r.start, { day: 'numeric', month: 'long', year: 'numeric' })}</span></button>${star('races', k, r.name)}</div>`).join('')}</div>` : '<p class="soft">Tap the star next to a race to keep it here every year.</p>';
+  h += byKey.length ? `<div class="list">${byKey.map(([k, r]) => `<div class="line"><button class="grow" data-race="${esc(r.id)}"><b>${flag(r.country)} ${esc(r.name)}</b><span class="t">${esc(label(r))}<br>${r.up ? '' : 'Last edition: '}${fmt(r.start, { day: 'numeric', month: 'long', year: 'numeric' })}${r.up && r.time ? ', ' + esc(r.time) : ''}</span></button>${star('races', k, r.name)}</div>`).join('')}</div>` : '<p class="soft">Tap the star next to a race to keep it here every year.</p>';
   return h;
 }
 
@@ -106,7 +106,7 @@ function list() {
     const right = up && r.fav ? `<span class="pct num">${pct(r.fav[1])}</span>` : '';
     const sub = up ? [label(r), r.start < t ? 'under way' : r.kind === 'stage' ? `until ${short(r.end)}` : null, r.fav ? `${r.list ? 'Favourite' : 'Expected favourite'}: ${r.fav[0]}` : null, mine(r, true)]
       : [label(r), r.win ? (S.hide ? 'Winner hidden' : `Won by ${r.win}`) : null, mine(r, false)];
-    html += `<div class="line race-line"><button class="race" data-race="${esc(r.id)}"><span class="flag" aria-label="${esc(r.country)}">${flag(r.country)}</span><span class="main"><span class="name">${esc(r.name)}</span><span class="sub" style="display:block">${sub.filter(Boolean).map(esc).join('<br>')}</span></span>${right}</button>${star('races', r.key, r.name)}</div>`;
+    html += `<div class="line race-line"><button class="race" data-race="${esc(r.id)}"><span class="flag" aria-label="${esc(r.country)}">${flag(r.country)}</span><span class="main"><span class="name">${esc(r.name)}</span><span class="sub" style="display:block">${r.time && up ? `<b class="time num">${esc(r.time)}</b> · ` : ''}${sub.filter(Boolean).map(esc).join('<br>')}</span></span>${right}</button>${star('races', r.key, r.name)}</div>`;
   }
   html += last ? '</div>' : `<div class="empty">${q ? 'No race or winner matches that.' : S.group === 'mine' ? (S.races.size ? 'None of your races here.' : 'You have no favourite races yet. Tap the star next to a race.') : S.group === 'riders' ? (S.riders.size ? 'None of your riders here.' : 'You follow no riders yet. Find them under Favourites, or tap the star next to a rider in a race.') : S.group === 'u17' && up ? 'Belgian Cycling has not published the next nieuwelingen season yet. Last season is under Results.' : 'No races here.' + (S.big ? ' Smaller races are hidden, you can show them in Settings.' : '')}</div>`;
   if (total > rs.length) html += `<button class="wide" data-more>Show more races</button>`;
@@ -159,7 +159,7 @@ function sheet() {
   if (r.result) parts.push(['now', 'Result']);
   if (r.last) parts.push(['last', 'Last year']);
   const p = parts.some(x => x[0] === S.part) ? S.part : (parts[0] || [])[0];
-  let h = `<button class="back" data-back>‹ ${{ up: 'Coming up', done: 'Results', fav: 'Favourites' }[S.tab]}</button><div class="title"><h1>${esc(r.name)}</h1>${star('races', key, r.name)}</div><p class="facts">${esc(dates(r))}<br>${flag(r.country)} ${esc([r.venue, label(r), r.series].filter(Boolean).join(' · '))}</p>`;
+  let h = `<button class="back" data-back>‹ ${{ up: 'Coming up', done: 'Results', fav: 'Favourites' }[S.tab]}</button><div class="title"><h1>${esc(r.name)}</h1>${star('races', key, r.name)}</div><p class="facts">${esc(dates(r))}${r.time ? `<br><b class="time num">Starts at ${esc(r.time)}</b> (<a href="${web(r.timeUrl)}" target="_blank" rel="noopener">programme</a>)` : r.up && r.kind === 'day' ? '<br>Start time not known yet' : ''}<br>${flag(r.country)} ${esc([r.venue, label(r), r.series].filter(Boolean).join(' · '))}</p>`;
   if (parts.length > 1) h += `<div class="seg">${parts.map(([k, n]) => `<button data-part="${k}" aria-pressed="${k === p}">${n}</button>`).join('')}</div>`;
   if (p === 'fav') {
     const max = r.favs[0].pct, rest = 100 - r.favs.reduce((a, f) => a + f.pct, 0);

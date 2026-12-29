@@ -5,7 +5,7 @@
 """
 import argparse, datetime as dt, glob, gzip, json, os, re, shutil, sys, unicodedata
 from collections import defaultdict
-import fetch, model, startlists
+import fetch, model, startlists, times
 from model import key, ordinal, v
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -443,7 +443,7 @@ def main():
     log = lambda s: print(s, flush=True)
     today = dt.date.today()
     snap = os.path.join(a.cache, "coming.json.gz")
-    notes = []
+    notes, starts = [], {}
     if a.offline:
         done, older = [], []
         for p in glob.glob(os.path.join(a.cache, "older-*.gz")):
@@ -470,8 +470,13 @@ def main():
                     _, youth, lists, *_ = json.load(f)
         crosses = startlists.collect(coming, today, plain, log)
         fetch.write_gz(snap, [coming, youth, lists, crosses])
+        try:
+            starts = times.collect(coming, youth, today, plain, alike, log)
+        except Exception as e:
+            log("No new start times: %s" % e)
     if a.no_u17:
         youth = [r for r in youth if r["cat"] != "U17"]
+    times.apply(coming + youth, times.keep(a.cache, starts, today))
     attach_lists(coming, crosses, lists)
     make(done, coming, youth, today, a.out, a.cache, notes, log, not a.no_u17, older)
 
@@ -583,7 +588,7 @@ def make(done, coming, youth, today, out, cache, notes, log, u17=True, older=())
     os.makedirs(os.path.join(tmp, "race"))
     index, cut = [], (today - dt.timedelta(days=400)).isoformat()
     retired = set(over["retired"])
-    for r in sorted(everything, key=lambda r: (r["start"], r["id"])):
+    for r in sorted(everything, key=lambda r: (r["start"], r.get("clock") or "99", r["id"])):
         up = r in coming or r in yup if r["end"] >= iso else False
         if r["end"] < cut or (r["cat"] == "U17" and not up and not r.get("rows") and not r.get("sheet")):
             continue
@@ -593,6 +598,9 @@ def make(done, coming, youth, today, out, cache, notes, log, u17=True, older=())
              "big": r["cls"] in ("1.UWT", "2.UWT", "1.Pro", "2.Pro", "CM", "CC", "CDM", "C1", "1.Ncup", "2.Ncup") or r["cat"] == "U17" or bool(r.get("series"))
                     or (r["cls"] == "CN" and r["country"] in ("BEL", "NED", "FRA", "ITA", "ESP", "GBR", "GER", "DEN"))}
         full = {**e, "series": r.get("series") or "", "venue": r.get("venue") or ""}
+        if up and r.get("clock"):
+            e["time"] = full["time"] = r["clock"]
+            full["timeUrl"] = r["timeUrl"]
         if r.get("url"):
             full["link"] = "https://www.uci.org" + r["url"]
         if up:
